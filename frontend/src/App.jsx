@@ -1,43 +1,55 @@
 import { useState } from "react";
+import axios from "axios";
 
-export default function App() {
+function App() {
   const [file, setFile] = useState(null);
+  const [message, setMessage] = useState("");
+  const [imageUrl, setImageUrl] = useState("");
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+
+    if (!file) {
+      setMessage("Please select a file first!");
+      return;
+    }
+
     const formData = new FormData();
     formData.append("image", file);
-    await fetch("http://localhost:5000/upload", {
-      method: "POST",
-      body: formData,
-    });
-    alert("Фото надіслано!");
-    };
+
+    try {
+      const res = await axios.post("http://localhost:5000/api/upload", formData, {
+        headers: { "Content-Type": "multipart/form-data" },
+      });
+      setMessage(res.data.message);
+      setImageUrl(res.data.url);
+    } catch (err) {
+      setMessage("❌ Cannot connect to backend!");
+      console.error(err);
+    }
+  };
 
   return (
-    <>
-      <div>
-        <a href="https://vite.dev" target="_blank">
-          <img src={viteLogo} className="logo" alt="Vite logo" />
-        </a>
-        <a href="https://react.dev" target="_blank">
-          <img src={reactLogo} className="logo react" alt="React logo" />
-        </a>
-      </div>
-      <h1>Vite + React</h1>
-      <div className="card">
-        <button onClick={() => setCount((count) => count + 1)}>
-          count is {count}
-        </button>
-        <p>
-          Edit <code>src/App.jsx</code> and save to test HMR
-        </p>
-      </div>
-      <p className="read-the-docs">
-        Click on the Vite and React logos to learn more
-      </p>
-    </>
-  )
+    <div style={{ textAlign: "center", marginTop: "50px" }}>
+      <h1>Satellite Image Processor</h1>
+      <form onSubmit={handleSubmit}>
+        <input
+          type="file"
+          accept="image/*"
+          onChange={(e) => setFile(e.target.files[0])}
+        />
+        <button type="submit">Upload</button>
+      </form>
+      <p>{message}</p>
+      {imageUrl && (
+        <img
+          src={imageUrl}
+          alt="Uploaded"
+          style={{ maxWidth: "400px", marginTop: "20px", borderRadius: "10px" }}
+        />
+      )}
+    </div>
+  );
 }
 
-export default App
+export default App;

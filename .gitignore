@@ -4,6 +4,7 @@ node_modules/
 # Env files
 .env
 .env.local
+.env.*.local
 
 # Build output
 dist/
@@ -12,7 +13,17 @@ build/
 # Uploads / temporary files
 uploads/
 
+# Logs
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
 # IDE / OS
 .vscode/
+.idea/
 .DS_Store
-npm-debug.log
+Thumbs.db
+
+# Misc
+*.log
