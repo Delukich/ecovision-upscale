@@ -1,0 +1,76 @@
+services:
+  # 1. База даних
+  db:
+    image: postgres:14-alpine
+    restart: always
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    environment:
+      # Ви можете змінити ці значення
+      - POSTGRES_USER=myuser
+      - POSTGRES_PASSWORD=mypassword
+      - POSTGRES_DB=ecovision_db
+    ports:
+      # Відкриваємо порт 5432 назовні (необов'язково, для дебагу)
+      - "5432:5432"
+
+  # 2. Черга
+  redis:
+    image: redis:7-alpine
+    restart: always
+    volumes:
+      - redis_data:/data
+    ports:
+      # Відкриваємо порт 6379 назовні (необов'язково, для дебагу)
+      - "6379:6379"
+
+  # 3. Backend API
+  api:
+    build: ./backend
+    restart: always
+    command: npm run start:api
+    ports:
+      # Внутрішній порт, який слухає Express
+      - "8080:8080"
+    depends_on:
+      - db
+      - redis
+    environment:
+      - DATABASE_URL=postgresql://myuser:mypassword@db:5432/ecovision_db
+      - REDIS_URL=redis://redis:6379
+      - PORT=8080
+
+  # 4. Backend Worker (Обробник)
+  worker:
+    build: ./backend
+    restart: always
+    command: npm run start:worker
+    depends_on:
+      - db
+      - redis
+    environment:
+      - DATABASE_URL=postgresql://myuser:mypassword@db:5432/ecovision_db
+      - REDIS_URL=redis://redis:6379
+    # Для запуску 2+ воркерів (Req 5), використовуйте:
+    # docker-compose up --scale worker=2
+
+  # 5. Frontend
+  frontend:
+    build: ./frontend
+    restart: always
+    # Nginx всередині цього контейнера слухає порт 80
+
+  # 6. Nginx (Головний балансувальник)
+  nginx:
+    build: ./nginx
+    restart: always
+    ports:
+      # "80:80" означає: порт 80 вашого комп'ютера -> порт 80 nginx
+      - "80:80"
+    depends_on:
+      - api
+      - frontend
+
+volumes:
+  postgres_data:
+  redis_data:
