@@ -1,19 +1,17 @@
-# 1. Оновлюємо версію Node до 20 (LTS)
+# Backend Runtime Image
 FROM node:20-alpine
 
 WORKDIR /app
 
-COPY package.json ./
+COPY package.json package-lock.json ./
 
-# 2. Очищуємо кеш і встановлюємо
-RUN npm cache clean --force && \
-    npm install
+RUN apk add --no-cache python3 make g++ docker-cli docker-cli-compose vips-dev libc6-compat \
+  && npm ci --omit=dev
 
-# Тепер копіюємо решту коду
 COPY . .
 
-# Створюємо папку для завантажень
-RUN mkdir -p /app/uploads
+RUN mkdir -p /app/uploads /app/uploads/results
 
-# Порт, який слухає наш Express-сервер
 EXPOSE 8080
+
+CMD ["npm", "run", "start:api"]

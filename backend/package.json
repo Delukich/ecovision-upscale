@@ -3,23 +3,27 @@
   "name": "satellite-backend",
   "version": "1.0.0",
   "scripts": {
-    "start-api": "node src/index.js",
-    "start-worker": "node src/worker/worker.js",
+    "start:api": "node src/index.js",
+    "start:worker": "node src/worker/worker.js",
+    "start:autoscaler": "node src/worker/autoscaler.js",
     "dev": "nodemon src/index.js"
   },
   "dependencies": {
+    "@bull-board/api": "5.17.0",
+    "@bull-board/express": "5.17.0",
+    "bcrypt": "^6.0.0",
+    "bullmq": "^5.7.9",
     "cors": "^2.8.5",
     "dotenv": "^16.4.5",
     "express": "^4.19.2",
-    "multer": "^1.4.5-lts.1",
     "helmet": "^7.1.0",
-    "bullmq": "^5.7.9",
     "ioredis": "^5.4.1",
-    "sequelize": "^6.37.3",
+    "jsonwebtoken": "^9.0.2",
+    "multer": "^1.4.5-lts.1",
     "pg": "^8.11.5",
-    "socket.io": "^4.7.5",
-    "@bull-board/api": "5.17.0",
-    "@bull-board/express": "5.17.0"
+    "sequelize": "^6.37.3",
+    "sharp": "^0.34.5",
+    "socket.io": "^4.7.5"
   },
   "devDependencies": {
     "nodemon": "^3.1.4"

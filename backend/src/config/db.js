@@ -3,10 +3,17 @@ import dotenv from 'dotenv';
 
 dotenv.config(); // Завантажує змінні середовища з .env
 
-const dbUrl = process.env.DATABASE_URL;
+const DEFAULT_DATABASE_URL = 'postgresql://myuser:mypassword@db:5432/ecovision_db';
+const dbUrl = process.env.DATABASE_URL || DEFAULT_DATABASE_URL;
+
+if (!process.env.DATABASE_URL) {
+  console.warn(
+    `DATABASE_URL is not set via env; falling back to Docker service URL (${DEFAULT_DATABASE_URL}).`,
+  );
+}
 
 if (!dbUrl) {
-  console.error('🚨 FATAL ERROR: DATABASE_URL environment variable is not set.');
+  console.error('🚨 FATAL ERROR: DATABASE_URL could not be resolved.');
   process.exit(1);
 }
 

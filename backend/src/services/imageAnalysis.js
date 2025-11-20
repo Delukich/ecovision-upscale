@@ -1,58 +1,89 @@
-import fs from 'fs'; // Використовуємо fs для читання файлу
+import fs from 'fs/promises';
+import path from 'path';
+import sharp from 'sharp';
 
-const sleep = (ms) => new Promise(res => setTimeout(res, ms));
+const RESULTS_DIR = process.env.RESULTS_DIR || '/app/uploads/results';
+const SUPPORTED_FORMATS = new Set(['png', 'jpeg', 'jpg']);
+const SUPPORTED_SCALES = new Set([2, 3, 4]);
 
-// Функція тепер приймає filePath та колбек onProgress
-export const analyzeImage = async (filePath, onProgress) => {
-  console.log(`Starting analysis for file: ${filePath}...`);
+const clampScale = (value) => {
+  const parsed = Number.parseInt(`${value}`, 10);
+  if (SUPPORTED_SCALES.has(parsed)) {
+    return parsed;
+  }
+  return 2;
+};
 
+const defaultFileName = (scale) => `task-${Date.now()}-${Math.round(Math.random() * 1e6)}-x${scale}.png`;
+
+export const analyzeImage = async ({
+  taskId,
+  filePath,
+  originalFileName,
+  mimetype,
+  scale: inputScale = 2,
+}) => {
+  await fs.access(filePath);
+  await fs.mkdir(RESULTS_DIR, { recursive: true });
+
+  const scale = clampScale(inputScale);
+  const baseProcessor = sharp(filePath);
+  const metadata = await baseProcessor.metadata();
+
+  if (!metadata.width || !metadata.height) {
+    throw new Error('Unable to read image dimensions.');
+  }
+
+  const format = metadata.format?.toLowerCase();
+  if (!format || !SUPPORTED_FORMATS.has(format)) {
+    throw new Error('Unsupported format during upscale.');
+  }
+
+  const originalWidth = metadata.width;
+  const originalHeight = metadata.height;
+  const upscaledWidth = Math.round(originalWidth * scale);
+  const upscaledHeight = Math.round(originalHeight * scale);
+
+  let pipeline = baseProcessor
+    .clone()
+    .resize(upscaledWidth, upscaledHeight, {
+      kernel: sharp.kernel.cubic,
+      fastShrinkOnLoad: false,
+    })
+    .withMetadata();
+
+  pipeline = pipeline.sharpen({ sigma: 1.2, m1: 0.8, m2: 0.4 }).modulate({ saturation: 1.05, brightness: 1.015 });
+  pipeline = pipeline
+    .median(3)
+    .blur(0.3)
+    .linear(1.08, -8)
+    .gamma(1.05);
+
+  const workingBuffer = await pipeline.png({ compressionLevel: 8 }).toBuffer();
+  let outputPath;
   try {
-    // --- Етап 1: Перевірка існування файлу (приклад) ---
-    await fs.promises.access(filePath); // Перевіряємо, чи файл доступний
-    console.log(`File ${filePath} accessed successfully.`);
-    await sleep(1000);
-    await onProgress(10);
+    const outputFileName = taskId ? `result_${taskId}_upscaled.png` : defaultFileName(scale);
+    outputPath = path.join(RESULTS_DIR, outputFileName);
 
-    // --- Етап 2: Читання файлу (приклад, якщо потрібно) ---
-    // const imageData = await fs.promises.readFile(filePath);
-    // console.log(`Read ${imageData.length} bytes from ${filePath}`);
-    await sleep(2000);
-    await onProgress(30);
+    await fs.writeFile(outputPath, workingBuffer);
 
-    // --- Етап 3: Симуляція аналізу ---
-    console.log(`Analyzing data from ${filePath}...`);
-    await sleep(4000);
-    await onProgress(75);
-
-    // --- Етап 4: Завершення ---
-    await sleep(2000);
-    console.log(`Analysis complete for ${filePath}`);
-
-    // Важливо: Видалити завантажений файл після аналізу, щоб не засмічувати диск
-    try {
-      await fs.promises.unlink(filePath);
-      console.log(`Successfully deleted uploaded file: ${filePath}`);
-    } catch (unlinkError) {
-      console.error(`Could not delete file ${filePath}:`, unlinkError);
-      // Не кидаємо помилку тут, аналіз все одно успішний
-    }
-
-    // Повертаємо результат
     return {
-      message: `Analysis successful for ${filePath}`,
-      analysis_details: { /* ... ваші дані ... */ },
-      // result_image_path: 'path/to/processed/image.png' // Якщо ви створюєте нове зображення
+      scale,
+      outputPath,
+      resultFileName: outputFileName,
+      original: { width: originalWidth, height: originalHeight },
+      upscaled: { width: upscaledWidth, height: upscaledHeight },
+      mimetype,
+      sourceFile: originalFileName,
     };
-
   } catch (error) {
-    console.error(`Error during analysis of ${filePath}:`, error);
-    // Якщо помилка сталася під час аналізу, спробуємо видалити файл
-     try {
-       await fs.promises.unlink(filePath);
-       console.log(`Cleaned up file after error: ${filePath}`);
-     } catch (cleanupError) {
-       console.error(`Error cleaning up file ${filePath} after analysis error:`, cleanupError);
-     }
-    throw new Error(`Analysis failed for ${filePath}: ${error.message}`); // Передаємо помилку далі
+    if (outputPath) {
+      try {
+        await fs.unlink(outputPath);
+      } catch {
+        // best-effort cleanup
+      }
+    }
+    throw error;
   }
 };

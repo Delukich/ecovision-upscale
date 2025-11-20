@@ -1,76 +1,161 @@
+x-api-service-env: &api-service-env
+  DATABASE_URL: postgresql://myuser:mypassword@db:5432/ecovision_db
+  REDIS_URL: redis://redis:6379
+  JWT_SECRET: devsecret
+  PORT: 8080
+  UPLOAD_DIR: /app/uploads
+  RESULTS_DIR: /app/uploads/results
+  QUEUE_NAME: analysis
+  CORS_ORIGINS: http://localhost,http://localhost:5173
+  MAX_UPLOAD_BYTES: 5242880
+  MAX_ACTIVE_TASKS_PER_USER: 3
+  MAX_STORED_TASKS_PER_USER: 50
+  SESSION_TTL_HOURS: 12
+  MAX_PIXEL_COUNT: 20000000
+  MAX_COMPLEXITY_SCORE: 80000000
+  SIM_MIN_SECONDS: 180
+  SIM_MAX_SECONDS: 360
+
+x-api-service: &api-service
+  build: ./backend
+  restart: always
+  environment: *api-service-env
+  volumes:
+    - uploads_data:/app/uploads
+  healthcheck:
+    test:
+      - CMD
+      - node
+      - -e
+      - "fetch('http://localhost:8080/healthz').then(res => res.ok ? process.exit(0) : process.exit(1)).catch(() => process.exit(1));"
+    interval: 10s
+    timeout: 5s
+    retries: 5
+
 services:
-  # 1. База даних
   db:
     image: postgres:14-alpine
     restart: always
+    environment:
+      POSTGRES_USER: myuser
+      POSTGRES_PASSWORD: mypassword
+      POSTGRES_DB: ecovision_db
     volumes:
       - postgres_data:/var/lib/postgresql/data
-    environment:
-      # Ви можете змінити ці значення
-      - POSTGRES_USER=myuser
-      - POSTGRES_PASSWORD=mypassword
-      - POSTGRES_DB=ecovision_db
     ports:
-      # Відкриваємо порт 5432 назовні (необов'язково, для дебагу)
-      - "5432:5432"
+      - '5432:5432'
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U myuser -d ecovision_db']
+      interval: 10s
+      timeout: 5s
+      retries: 5
 
-  # 2. Черга
   redis:
     image: redis:7-alpine
     restart: always
     volumes:
       - redis_data:/data
     ports:
-      # Відкриваємо порт 6379 назовні (необов'язково, для дебагу)
-      - "6379:6379"
+      - '6379:6379'
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 10s
+      timeout: 5s
+      retries: 5
 
-  # 3. Backend API
-  api:
-    build: ./backend
-    restart: always
-    command: npm run start:api
+  api1:
+    <<: *api-service
     ports:
-      # Внутрішній порт, який слухає Express
-      - "8080:8080"
+      - '8081:8080'
     depends_on:
-      - db
-      - redis
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
     environment:
-      - DATABASE_URL=postgresql://myuser:mypassword@db:5432/ecovision_db
-      - REDIS_URL=redis://redis:6379
-      - PORT=8080
+      <<: *api-service-env
+      INSTANCE_NAME: api1
 
-  # 4. Backend Worker (Обробник)
+  api2:
+    <<: *api-service
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      <<: *api-service-env
+      INSTANCE_NAME: api2
+
   worker:
     build: ./backend
     restart: always
-    command: npm run start:worker
-    depends_on:
-      - db
-      - redis
+    command: node src/worker/worker.js
     environment:
-      - DATABASE_URL=postgresql://myuser:mypassword@db:5432/ecovision_db
-      - REDIS_URL=redis://redis:6379
-    # Для запуску 2+ воркерів (Req 5), використовуйте:
-    # docker-compose up --scale worker=2
+      DATABASE_URL: postgresql://myuser:mypassword@db:5432/ecovision_db
+      REDIS_URL: redis://redis:6379
+      QUEUE_NAME: analysis
+      UPLOAD_DIR: /app/uploads
+      RESULTS_DIR: /app/uploads/results
+      WORKER_HEARTBEAT_TTL: 30
+      MIN_SIMULATED_MS: 180000
+      MAX_SIMULATED_MS: 360000
+    volumes:
+      - uploads_data:/app/uploads
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
 
-  # 5. Frontend
+  autoscaler:
+    build: ./backend
+    restart: always
+    command: node src/worker/autoscaler.js
+    environment:
+      REDIS_URL: redis://redis:6379
+      QUEUE_NAME: analysis
+      AUTOSCALE_COMPOSE_CMD: docker compose
+      AUTOSCALE_COMPOSE_PATH: /workspace
+      AUTOSCALE_INTERVAL_MS: 15000
+      AUTOSCALE_WAITING_THRESHOLD: 3
+      AUTOSCALE_IDLE_MS: 180000
+      MIN_WORKERS: 2
+      MAX_WORKERS: 4
+      COMPOSE_PROJECT_NAME: website
+      AUTOSCALE_TARGET_SERVICES: worker
+    volumes:
+      - .:/workspace
+      - /var/run/docker.sock:/var/run/docker.sock
+    depends_on:
+      redis:
+        condition: service_healthy
+
   frontend:
     build: ./frontend
     restart: always
-    # Nginx всередині цього контейнера слухає порт 80
+    environment:
+      VITE_API_BASE_URL: /api
+    depends_on:
+      api1:
+        condition: service_healthy
+      api2:
+        condition: service_healthy
 
-  # 6. Nginx (Головний балансувальник)
   nginx:
     build: ./nginx
     restart: always
     ports:
-      # "80:80" означає: порт 80 вашого комп'ютера -> порт 80 nginx
-      - "80:80"
+      - '80:80'
     depends_on:
-      - api
-      - frontend
+      api1:
+        condition: service_healthy
+      api2:
+        condition: service_healthy
+      frontend:
+        condition: service_started
 
 volumes:
   postgres_data:
   redis_data:
+  uploads_data:

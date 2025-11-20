@@ -1,14 +1,11 @@
 import { Router } from 'express';
-import { registerUser, loginUser } from '../controllers/authController.js';
+import { loginUser, logoutUser, registerUser } from '../controllers/authController.js';
+import { authenticate } from '../middleware/authMiddleware.js';
 
 const router = Router();
 
-// POST /api/auth/register
 router.post('/register', registerUser);
-
-// POST /api/auth/login
 router.post('/login', loginUser);
+router.post('/logout', authenticate, logoutUser);
 
-// You might add routes like /logout or /profile here later
-
-export default router; // Use default export for simplicity
+export default router;
