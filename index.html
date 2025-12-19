@@ -1,0 +1,418 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+    <meta charset="utf-8">
+    <title>Простий сервіс задач</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            margin: 0;
+            padding: 20px;
+            background: #f7f7f7;
+            color: #222;
+        }
+        h1 {
+            margin-top: 0;
+        }
+        .grid {
+            display: flex;
+            gap: 20px;
+            flex-wrap: wrap;
+        }
+        .card {
+            background: #fff;
+            border-radius: 8px;
+            padding: 16px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+            flex: 1 1 280px;
+        }
+        label {
+            display: block;
+            font-size: 13px;
+            margin-bottom: 4px;
+            color: #555;
+        }
+        input {
+            width: 100%;
+            padding: 8px;
+            margin-bottom: 10px;
+            border: 1px solid #ccc;
+            border-radius: 4px;
+        }
+        button {
+            padding: 8px 14px;
+            border: none;
+            border-radius: 4px;
+            background: #2f6fed;
+            color: #fff;
+            cursor: pointer;
+        }
+        button.secondary {
+            background: #999;
+        }
+        button:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 10px;
+            background: #fff;
+            border-radius: 8px;
+            overflow: hidden;
+        }
+        th, td {
+            border-bottom: 1px solid #eee;
+            padding: 10px;
+            text-align: left;
+            font-size: 14px;
+        }
+        th {
+            background: #fafafa;
+        }
+        .progress {
+            background: #e3ebff;
+            border-radius: 6px;
+            height: 18px;
+            overflow: hidden;
+            position: relative;
+        }
+        .progress span {
+            display: block;
+            height: 100%;
+            background: #3ba76f;
+            text-align: center;
+            color: #fff;
+            font-size: 12px;
+            line-height: 18px;
+        }
+        #message {
+            margin-bottom: 16px;
+            padding: 10px 14px;
+            border-radius: 6px;
+            display: none;
+        }
+        #message.error {
+            background: #ffe1e1;
+            color: #9c1f1f;
+        }
+        #message.success {
+            background: #e1f5e4;
+            color: #1f7b3c;
+        }
+        .hidden {
+            display: none;
+        }
+    </style>
+</head>
+<body>
+    <h1>Простий сервіс обчислювальних задач</h1>
+    <p>Максимальний множник збільшення: <strong>6x</strong>. Активних задач одночасно: <strong>3</strong>. Орієнтовний час обробки: <strong>~3 хвилини</strong>. Допустимий розмір файлу: <strong>до 5 МБ</strong>.</p>
+
+    <div id="message"></div>
+
+    <div class="grid">
+        <div class="card">
+            <h2>Реєстрація</h2>
+            <label for="reg-username">Логін</label>
+            <input id="reg-username" type="text" maxlength="30" autocomplete="username">
+            <label for="reg-password">Пароль</label>
+            <input id="reg-password" type="password" maxlength="60" autocomplete="new-password">
+            <button onclick="registerUser()">Створити обліковий запис</button>
+        </div>
+        <div class="card">
+            <h2>Вхід</h2>
+            <label for="login-username">Логін</label>
+            <input id="login-username" type="text" maxlength="30" autocomplete="username">
+            <label for="login-password">Пароль</label>
+            <input id="login-password" type="password" maxlength="60" autocomplete="current-password">
+            <button onclick="loginUser()">Увійти</button>
+            <button class="secondary" onclick="logoutUser()">Вийти</button>
+        </div>
+        <div class="card hidden" id="task-form">
+            <h2>Нова задача</h2>
+            <label for="task-scale">Множник (x2-x6)</label>
+            <input id="task-scale" type="number" min="2" max="6" value="2">
+            <label for="task-file">Файл зображення</label>
+            <input id="task-file" type="file" accept="image/*">
+            <button onclick="createTask()">Запустити обчислення</button>
+        </div>
+    </div>
+
+    <div class="card hidden" id="task-list" style="margin-top:20px;">
+        <h2>Мої задачі</h2>
+        <table>
+            <thead>
+                <tr>
+                    <th>Назва</th>
+                    <th>Множник</th>
+                    <th>Статус</th>
+                    <th>Сервер</th>
+                    <th>Хід</th>
+                    <th>Етап</th>
+                    <th>Результат</th>
+                    <th>Дії</th>
+                </tr>
+            </thead>
+            <tbody id="task-rows">
+                <tr>
+                    <td colspan="8">Дані відсутні</td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+
+    <script>
+        let token = window.localStorage.getItem('task_token') || '';
+        let pollTimer = null;
+        const MAX_FILE_BYTES = 5 * 1024 * 1024;
+        const POLL_INTERVAL = 3000;
+
+        function showMessage(text, isError) {
+            const box = document.getElementById('message');
+            if (!text) {
+                box.style.display = 'none';
+                return;
+            }
+            box.textContent = text;
+            box.style.display = 'block';
+            box.className = isError ? 'error' : 'success';
+        }
+
+        function request(method, url, body, callback) {
+            const headers = {};
+            if (token) {
+                headers['X-Auth-Token'] = token;
+            }
+            if (body) {
+                headers['Content-Type'] = 'application/json';
+            }
+            fetch(url, {
+                method: method,
+                headers: headers,
+                body: body ? JSON.stringify(body) : undefined,
+            })
+                .then(function (response) {
+                    return response.text().then(function (text) {
+                        var data = {};
+                        if (text) {
+                            try {
+                                data = JSON.parse(text);
+                            } catch (e) {
+                                data = {};
+                            }
+                        }
+                        callback(response.status, data);
+                    });
+                })
+                .catch(function () {
+                    callback(0, {});
+                });
+        }
+
+        function registerUser() {
+            const username = document.getElementById('reg-username').value.trim();
+            const password = document.getElementById('reg-password').value;
+            if (!username || !password) {
+                showMessage('Введіть логін та пароль', true);
+                return;
+            }
+            request('POST', '/auth/register', { username: username, password: password }, function (status, data) {
+                if (status === 200) {
+                    showMessage('Користувача створено', false);
+                } else {
+                    showMessage(data.error || 'Помилка реєстрації', true);
+                }
+            });
+        }
+
+        function loginUser() {
+            const username = document.getElementById('login-username').value.trim();
+            const password = document.getElementById('login-password').value;
+            if (!username || !password) {
+                showMessage('Введіть логін та пароль', true);
+                return;
+            }
+            request('POST', '/auth/login', { username: username, password: password }, function (status, data) {
+                if (status === 200 && data.token) {
+                    token = data.token;
+                    window.localStorage.setItem('task_token', token);
+                    showMessage('Вхід виконано', false);
+                    toggleTaskPanels(true);
+                    fetchTasks();
+                } else {
+                    showMessage(data.error || 'Авторизація не вдалася', true);
+                }
+            });
+        }
+
+        function logoutUser() {
+            token = '';
+            window.localStorage.removeItem('task_token');
+            toggleTaskPanels(false);
+            showMessage('Ви вийшли з системи', false);
+            document.getElementById('task-rows').innerHTML = '<tr><td colspan="8">Дані відсутні</td></tr>';
+        }
+
+        function toggleTaskPanels(isVisible) {
+            const form = document.getElementById('task-form');
+            const list = document.getElementById('task-list');
+            if (isVisible) {
+                form.classList.remove('hidden');
+                list.classList.remove('hidden');
+                if (!pollTimer) {
+                    pollTimer = window.setInterval(fetchTasks, POLL_INTERVAL);
+                }
+            } else {
+                form.classList.add('hidden');
+                list.classList.add('hidden');
+                if (pollTimer) {
+                    window.clearInterval(pollTimer);
+                    pollTimer = null;
+                }
+            }
+        }
+
+        function createTask() {
+            if (!token) {
+                showMessage('Спочатку авторизуйтесь', true);
+                return;
+            }
+            const scale = parseInt(document.getElementById('task-scale').value, 10);
+            const fileInput = document.getElementById('task-file');
+            const file = fileInput.files[0];
+            if (!scale || scale < 2 || scale > 6) {
+                showMessage('Множник має бути від 2 до 6', true);
+                return;
+            }
+            if (!file) {
+                showMessage('Додайте файл зображення', true);
+                return;
+            }
+            if (file.size >= MAX_FILE_BYTES) {
+                showMessage('Розмір файлу має бути меншим за 5 МБ', true);
+                return;
+            }
+            const reader = new FileReader();
+            reader.onload = function (event) {
+                const dataUrl = event.target.result;
+                request('POST', '/tasks', { scale: scale, image: dataUrl }, function (status, data) {
+                    if (status === 200) {
+                        showMessage('Задачу додано до черги', false);
+                        fileInput.value = '';
+                        fetchTasks();
+                    } else {
+                        showMessage(data.error || 'Не вдалося створити задачу', true);
+                    }
+                });
+            };
+            reader.onerror = function () {
+                showMessage('Не вдалося прочитати файл', true);
+            };
+            reader.readAsDataURL(file);
+        }
+
+        function cancelTask(id) {
+            request('POST', '/tasks/' + id + '/cancel', null, function (status, data) {
+                if (status === 200) {
+                    showMessage('Задачу зупинено', false);
+                } else {
+                    showMessage(data.error || 'Не вдалося зупинити задачу', true);
+                }
+                fetchTasks();
+            });
+        }
+        function reprocessTask(id) {
+            request('POST', '/tasks/' + id + '/reprocess', null, function (status, data) {
+                if (status === 200 && data.id) {
+                    showMessage('Задачу надіслано повторно', false);
+                    fetchTasks();
+                } else {
+                    showMessage(data.error || 'Не вдалося повторити задачу', true);
+                }
+            });
+        }
+        function fetchTasks() {
+            if (!token) {
+                return;
+            }
+            request('GET', '/tasks', null, function (status, data) {
+                if (status === 200 && data.items) {
+                    renderTasks(data.items);
+                } else if (status === 401) {
+                    logoutUser();
+                }
+            });
+        }
+
+        function renderTasks(items) {
+            const body = document.getElementById('task-rows');
+            if (!items.length) {
+                body.innerHTML = '<tr><td colspan="8">Задач поки немає</td></tr>';
+                return;
+            }
+            let html = '';
+            for (let i = 0; i < items.length; i += 1) {
+                const task = items[i];
+                const canStop = task.status === 'pending' || task.status === 'in_progress';
+                const canReprocess = !canStop && task.source_url;
+                const statusText = formatStatus(task.status);
+                const serverText = task.server || '-';
+                const stageText = task.stage || '-';
+                const resultText = task.result || '-';
+                const multiplier = task.scale || task.complexity || 2;
+                const resultCell = task.result_url ? '<a href="' + task.result_url + '" target="_blank" rel="noopener">' + escapeHtml(resultText) + '</a>' : escapeHtml(resultText);
+                var actionHtml = '-';
+                if (canStop) {
+                    actionHtml = '<button onclick="cancelTask(\'' + task.id + '\')">Скасувати</button>';
+                } else if (canReprocess) {
+                    actionHtml = '<button onclick="reprocessTask(\'' + task.id + '\')">Повторити</button>';
+                }
+                html += '<tr>' +
+                    '<td>' + escapeHtml(task.title) + '</td>' +
+                    '<td>' + multiplier + 'x</td>' +
+                    '<td>' + statusText + '</td>' +
+                    '<td>' + escapeHtml(serverText) + '</td>' +
+                    '<td><div class="progress"><span style="width:' + task.progress + '%">' + task.progress + '%</span></div></td>' +
+                    '<td>' + escapeHtml(stageText) + '</td>' +
+                    '<td>' + resultCell + '</td>' +
+                    '<td>' + actionHtml + '</td>' +
+                    '</tr>';
+            }
+            body.innerHTML = html;
+        }
+
+        function formatStatus(status) {
+            const names = {
+                'pending': 'Очікує',
+                'in_progress': 'Виконується',
+                'completed': 'Завершено',
+                'cancelled': 'Скасовано',
+                'failed': 'Помилка'
+            };
+            if (names[status]) {
+                return names[status];
+            }
+            return status;
+        }
+
+        function escapeHtml(text) {
+            if (!text) {
+                return '';
+            }
+            return text
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
+        if (token) {
+            toggleTaskPanels(true);
+            fetchTasks();
+        }
+    </script>
+</body>
+</html>
