@@ -83,8 +83,8 @@ For running the JavaScript checks outside Docker, use Node.js 22 and npm. Postgr
 Clone the published repository using its GitHub clone URL, then enter the cloned directory. Create a local environment file from the example:
 
 ```sh
-git clone <repository-url>
-cd <repository-directory>
+git clone https://github.com/Delukich/Website.git
+cd Website
 ```
 
 PowerShell:
