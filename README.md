@@ -36,7 +36,7 @@ flowchart LR
     A2 -->|SQL| P
     A1 -->|jobs and queue events| R[(Redis: BullMQ)]
     A2 -->|jobs and queue events| R
-    R --> W[Worker container(s)]
+    R --> W[Worker containers]
     W -->|task and result records| P
     A1 --- V[(uploads_data volume)]
     A2 --- V
