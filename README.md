@@ -140,7 +140,3 @@ Lite keeps the core upload, queue, worker, and result workflow while using fewer
 - The default Compose worker secret is intended for local development. Set a private `WORKER_SECRET` for any environment beyond a local demo.
 - The Compose configuration serves HTTP on port `8080` and does not configure TLS.
 - Lite does not include the full version's React frontend, PostgreSQL database, BullMQ queue, or optional worker autoscaler.
-
-## License
-
-No `LICENSE` file is present in this repository, so no license is currently specified. Check the repository for license terms before redistributing or reusing the code.
