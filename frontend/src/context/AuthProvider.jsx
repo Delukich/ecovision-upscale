@@ -4,16 +4,26 @@ import client from '../api/client.js';
 const TOKEN_STORAGE_KEY = 'ev-token';
 const USER_STORAGE_KEY = 'ev-user';
 
+const readStoredUser = () => {
+  const raw = localStorage.getItem(USER_STORAGE_KEY);
+  if (!raw) return null;
+
+  try {
+    const user = JSON.parse(raw);
+    return user && typeof user === 'object' ? user : null;
+  } catch {
+    localStorage.removeItem(USER_STORAGE_KEY);
+    return null;
+  }
+};
+
 const AuthContext = createContext(null);
 
 export const AuthProvider = ({ children }) => {
   const [token, setToken] = useState(() => localStorage.getItem(TOKEN_STORAGE_KEY));
-  const [user, setUser] = useState(() => {
-    const raw = localStorage.getItem(USER_STORAGE_KEY);
-    return raw ? JSON.parse(raw) : null;
-  });
+  const [user, setUser] = useState(readStoredUser);
   const [loading, setLoading] = useState(false);
-  const [profileLoading, setProfileLoading] = useState(() => Boolean(token) && !user);
+  const [profileLoading, setProfileLoading] = useState(() => Boolean(token));
   const [error, setError] = useState(null);
 
   useEffect(() => {
@@ -57,10 +67,10 @@ export const AuthProvider = ({ children }) => {
       setUser(data);
       return data;
     } catch (profileError) {
-      console.error('Failed to refresh profile', profileError);
+      console.warn('Failed to refresh profile:', profileError.response?.status || profileError.message);
       if (profileError.response?.status === 401) {
-        setToken(null);
         setUser(null);
+        setToken(null);
       }
       return null;
     } finally {
@@ -69,12 +79,12 @@ export const AuthProvider = ({ children }) => {
   }, [token]);
 
   useEffect(() => {
-    if (token && !user) {
+    if (token) {
       refreshProfile();
     } else if (!token) {
       setProfileLoading(false);
     }
-  }, [token, user, refreshProfile]);
+  }, [token, refreshProfile]);
 
   const login = useCallback(async ({ username, password }) => {
     setLoading(true);
@@ -118,7 +128,10 @@ export const AuthProvider = ({ children }) => {
     try {
       await client.post('/auth/logout');
     } catch (logoutError) {
-      console.warn('Logout request failed, clearing client state anyway.', logoutError);
+      console.warn(
+        'Logout request failed, clearing client state anyway:',
+        logoutError.response?.status || logoutError.message,
+      );
     } finally {
       setToken(null);
       setUser(null);

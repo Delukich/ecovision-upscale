@@ -1,28 +1,19 @@
 import { Sequelize } from 'sequelize';
 import dotenv from 'dotenv';
 
-dotenv.config(); // Завантажує змінні середовища з .env
+dotenv.config(); // Load environment variables from the current working directory.
 
-const DEFAULT_DATABASE_URL = 'postgresql://myuser:mypassword@db:5432/ecovision_db';
-const dbUrl = process.env.DATABASE_URL || DEFAULT_DATABASE_URL;
-
-if (!process.env.DATABASE_URL) {
-  console.warn(
-    `DATABASE_URL is not set via env; falling back to Docker service URL (${DEFAULT_DATABASE_URL}).`,
-  );
-}
-
+const dbUrl = process.env.DATABASE_URL;
 if (!dbUrl) {
-  console.error('🚨 FATAL ERROR: DATABASE_URL could not be resolved.');
-  process.exit(1);
+  throw new Error('DATABASE_URL is required.');
 }
 
-// --- Ініціалізація Sequelize ---
+// --- Initialize Sequelize ---
 export const sequelize = new Sequelize(dbUrl, {
   dialect: 'postgres',
   logging: false,
   dialectOptions: {
-    ssl: process.env.DB_SSL === 'true' ? { require: true, rejectUnauthorized: false } : false,
+    ssl: process.env.DB_SSL === 'true' ? { require: true } : false,
   },
   pool: {
     max: 5,
@@ -32,7 +23,7 @@ export const sequelize = new Sequelize(dbUrl, {
   },
 });
 
-// --- Функція підключення з повторними спробами (Docker friendly) ---
+// --- Retry database connections during container startup ---
 export const connectDb = async (retries = 10, delay = 5000) => {
   while (retries) {
     try {
@@ -46,7 +37,7 @@ export const connectDb = async (retries = 10, delay = 5000) => {
         console.error('💀 Exhausted all retries. Exiting.');
         process.exit(1);
       }
-      await new Promise(res => setTimeout(res, delay)); // чекаємо перед наступною спробою
+      await new Promise((res) => setTimeout(res, delay)); // Wait before retrying.
     }
   }
 };

@@ -1,7 +1,7 @@
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthProvider.jsx';
 
-const ProtectedRoute = () => {
+const ProtectedRoute = ({ adminOnly = false }) => {
   const { user, token, profileLoading } = useAuth();
   const location = useLocation();
 
@@ -9,7 +9,7 @@ const ProtectedRoute = () => {
     return <Navigate to="/login" state={{ from: location }} replace />;
   }
 
-  if (profileLoading && !user) {
+  if (profileLoading) {
     return (
       <div className="auth-page">
         <div className="card auth-card">
@@ -22,6 +22,9 @@ const ProtectedRoute = () => {
 
   if (!user) {
     return <Navigate to="/login" state={{ from: location }} replace />;
+  }
+  if (adminOnly && user.role !== 'admin') {
+    return <Navigate to="/" replace />;
   }
 
   return <Outlet />;

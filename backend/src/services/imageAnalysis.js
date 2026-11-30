@@ -22,12 +22,13 @@ export const analyzeImage = async ({
   originalFileName,
   mimetype,
   scale: inputScale = 2,
+  outputFileName,
 }) => {
   await fs.access(filePath);
   await fs.mkdir(RESULTS_DIR, { recursive: true });
 
   const scale = clampScale(inputScale);
-  const baseProcessor = sharp(filePath);
+  const baseProcessor = sharp(filePath, { failOn: 'error', limitInputPixels: 40_000_000 });
   const metadata = await baseProcessor.metadata();
 
   if (!metadata.width || !metadata.height) {
@@ -53,8 +54,13 @@ export const analyzeImage = async ({
     .withMetadata();
 
   pipeline = pipeline.sharpen({ sigma: 1.2, m1: 0.8, m2: 0.4 }).modulate({ saturation: 1.05, brightness: 1.015 });
+  // libvips rank filters require the window to fit inside the image.
+  // A valid 1×1 input becomes 2×2 at scale ×2, so skip the 3×3 median there.
+  if (upscaledWidth >= 3 && upscaledHeight >= 3) {
+    pipeline = pipeline.median(3);
+  }
+
   pipeline = pipeline
-    .median(3)
     .blur(0.3)
     .linear(1.08, -8)
     .gamma(1.05);
@@ -62,15 +68,15 @@ export const analyzeImage = async ({
   const workingBuffer = await pipeline.png({ compressionLevel: 8 }).toBuffer();
   let outputPath;
   try {
-    const outputFileName = taskId ? `result_${taskId}_upscaled.png` : defaultFileName(scale);
-    outputPath = path.join(RESULTS_DIR, outputFileName);
+    const resultFileName = outputFileName || (taskId ? `result_${taskId}_upscaled.png` : defaultFileName(scale));
+    outputPath = path.join(RESULTS_DIR, resultFileName);
 
     await fs.writeFile(outputPath, workingBuffer);
 
     return {
       scale,
       outputPath,
-      resultFileName: outputFileName,
+      resultFileName,
       original: { width: originalWidth, height: originalHeight },
       upscaled: { width: upscaledWidth, height: upscaledHeight },
       mimetype,

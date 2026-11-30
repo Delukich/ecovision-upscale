@@ -11,6 +11,19 @@ const normalizeStatus = (status) => {
   }
 };
 
+const serializeMetadata = (metadata) => {
+  if (!metadata || typeof metadata !== 'object' || !metadata.processing) {
+    return metadata;
+  }
+
+  const processing = { ...metadata.processing };
+  delete processing.executionId;
+  return {
+    ...metadata,
+    processing,
+  };
+};
+
 export const serializeTask = (task) => ({
   id: task.id,
   status: normalizeStatus(task.status),
@@ -28,16 +41,14 @@ export const serializeTask = (task) => ({
   fileName: task.fileName,
   fileSizeBytes: task.fileSizeBytes,
   errorMessage: task.errorMessage,
-  metadata: task.metadata,
+  metadata: serializeMetadata(task.metadata),
   parameters: task.parameters,
   workerId: task.workerId,
   result: task.result
     ? {
         summary: task.result.summary,
         payload: task.result.payload,
-        outputPath: task.result.outputPath,
         artifactMimeType: task.result.artifactMimeType,
-        previewImagePath: task.result.previewImagePath,
         generatedAt: task.result.generatedAt,
       }
     : null,

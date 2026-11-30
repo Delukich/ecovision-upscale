@@ -10,7 +10,9 @@ const App = () => (
   <Routes>
     <Route path="/" element={<ProtectedRoute />}>
       <Route index element={<DashboardPage />} />
-      <Route path="admin" element={<AdminPage />} />
+      <Route element={<ProtectedRoute adminOnly />}>
+        <Route path="admin" element={<AdminPage />} />
+      </Route>
     </Route>
     <Route path="/login" element={<LoginPage />} />
     <Route path="/register" element={<RegisterPage />} />

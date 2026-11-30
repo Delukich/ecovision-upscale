@@ -1,12 +1,13 @@
 x-api-service-env: &api-service-env
-  DATABASE_URL: postgresql://myuser:mypassword@db:5432/ecovision_db
-  REDIS_URL: redis://redis:6379
-  JWT_SECRET: devsecret
+  DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in .env}
+  REDIS_URL: ${REDIS_URL:?Set REDIS_URL in .env}
+  JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+  ADMIN_INVITE_CODE: ${ADMIN_INVITE_CODE:-}
   PORT: 8080
   UPLOAD_DIR: /app/uploads
   RESULTS_DIR: /app/uploads/results
   QUEUE_NAME: analysis
-  CORS_ORIGINS: http://localhost,http://localhost:5173
+  CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost}
   MAX_UPLOAD_BYTES: 5242880
   MAX_ACTIVE_TASKS_PER_USER: 3
   MAX_STORED_TASKS_PER_USER: 50
@@ -37,15 +38,13 @@ services:
     image: postgres:14-alpine
     restart: always
     environment:
-      POSTGRES_USER: myuser
-      POSTGRES_PASSWORD: mypassword
-      POSTGRES_DB: ecovision_db
+      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-ecovision_db}
     volumes:
       - postgres_data:/var/lib/postgresql/data
-    ports:
-      - '5432:5432'
     healthcheck:
-      test: ['CMD-SHELL', 'pg_isready -U myuser -d ecovision_db']
+      test: ['CMD-SHELL', 'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
       interval: 10s
       timeout: 5s
       retries: 5
@@ -55,8 +54,6 @@ services:
     restart: always
     volumes:
       - redis_data:/data
-    ports:
-      - '6379:6379'
     healthcheck:
       test: ['CMD', 'redis-cli', 'ping']
       interval: 10s
@@ -65,8 +62,6 @@ services:
 
   api1:
     <<: *api-service
-    ports:
-      - '8081:8080'
     depends_on:
       db:
         condition: service_healthy
@@ -90,14 +85,16 @@ services:
   worker:
     build: ./backend
     restart: always
+    stop_grace_period: 7m
     command: node src/worker/worker.js
     environment:
-      DATABASE_URL: postgresql://myuser:mypassword@db:5432/ecovision_db
-      REDIS_URL: redis://redis:6379
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in .env}
+      REDIS_URL: ${REDIS_URL:?Set REDIS_URL in .env}
       QUEUE_NAME: analysis
       UPLOAD_DIR: /app/uploads
       RESULTS_DIR: /app/uploads/results
       WORKER_HEARTBEAT_TTL: 30
+      WORKER_INSTANCE_COUNT: 1
       MIN_SIMULATED_MS: 180000
       MAX_SIMULATED_MS: 360000
     volumes:
@@ -109,13 +106,16 @@ services:
         condition: service_healthy
 
   autoscaler:
+    profiles: ['autoscaling']
     build: ./backend
     restart: always
     command: node src/worker/autoscaler.js
+    group_add:
+      - '${DOCKER_GID:-0}'
     environment:
-      REDIS_URL: redis://redis:6379
+      REDIS_URL: ${REDIS_URL:?Set REDIS_URL in .env}
       QUEUE_NAME: analysis
-      AUTOSCALE_COMPOSE_CMD: docker compose
+      AUTOSCALE_DOCKER_BIN: docker
       AUTOSCALE_COMPOSE_PATH: /workspace
       AUTOSCALE_INTERVAL_MS: 15000
       AUTOSCALE_WAITING_THRESHOLD: 3
@@ -125,7 +125,7 @@ services:
       COMPOSE_PROJECT_NAME: website
       AUTOSCALE_TARGET_SERVICES: worker
     volumes:
-      - .:/workspace
+      - .:/workspace:ro
       - /var/run/docker.sock:/var/run/docker.sock
     depends_on:
       redis:

@@ -1,5 +1,5 @@
 # Backend Runtime Image
-FROM node:20-alpine
+FROM node:22-alpine
 
 WORKDIR /app
 
@@ -11,6 +11,9 @@ RUN apk add --no-cache python3 make g++ docker-cli docker-cli-compose vips-dev l
 COPY . .
 
 RUN mkdir -p /app/uploads /app/uploads/results
+RUN chown -R node:node /app
+
+USER node
 
 EXPOSE 8080
 

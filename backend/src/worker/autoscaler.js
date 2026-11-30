@@ -1,5 +1,5 @@
 import { promisify } from 'util';
-import { exec } from 'child_process';
+import { execFile } from 'child_process';
 import BullMQ from 'bullmq';
 import { redisConnection } from '../config/redis.js';
 
@@ -11,25 +11,31 @@ const MIN_WORKERS = Number.parseInt(process.env.MIN_WORKERS || '2', 10);
 const MAX_WORKERS = Number.parseInt(process.env.MAX_WORKERS || '4', 10);
 const WAITING_THRESHOLD = Number.parseInt(process.env.AUTOSCALE_WAITING_THRESHOLD || '3', 10);
 const IDLE_COOLDOWN_MS = Number.parseInt(process.env.AUTOSCALE_IDLE_MS || `${3 * 60 * 1000}`, 10);
-const COMPOSE_CMD = process.env.AUTOSCALE_COMPOSE_CMD || 'docker compose';
+const DOCKER_BIN = process.env.AUTOSCALE_DOCKER_BIN || 'docker';
 const COMPOSE_WORKDIR = process.env.AUTOSCALE_COMPOSE_PATH || '/workspace';
 const TARGET_SERVICES = (process.env.AUTOSCALE_TARGET_SERVICES || 'worker')
   .split(',')
   .map((service) => service.trim())
-  .filter(Boolean);
+  .filter((service) => /^[A-Za-z0-9_-]+$/.test(service));
 
-const execAsync = promisify(exec);
+const execFileAsync = promisify(execFile);
 const queue = new Queue(QUEUE_NAME, { connection: redisConnection });
 
 let currentWorkers = 0;
 let lastNonEmptyAt = Date.now();
+let interval;
+let monitoring = false;
+let shuttingDown = false;
 
 const scaleWorkers = async (target) => {
   if (target === currentWorkers || !TARGET_SERVICES.length) return;
   for (const service of TARGET_SERVICES) {
-    const command = `${COMPOSE_CMD} up --scale ${service}=${target} --no-recreate -d`;
     try {
-      const { stdout, stderr } = await execAsync(command, { cwd: COMPOSE_WORKDIR });
+      const { stdout, stderr } = await execFileAsync(
+        DOCKER_BIN,
+        ['compose', 'up', '--scale', `${service}=${target}`, '--no-recreate', '-d'],
+        { cwd: COMPOSE_WORKDIR },
+      );
       if (stdout) console.log(stdout.trim());
       if (stderr) console.warn(stderr.trim());
       console.log(`Autoscaler set ${service} replicas to ${target}`);
@@ -42,6 +48,8 @@ const scaleWorkers = async (target) => {
 };
 
 const monitorQueue = async () => {
+  if (monitoring || shuttingDown) return;
+  monitoring = true;
   try {
     const counts = await queue.getJobCounts('waiting', 'active', 'delayed');
     const waiting = Number(counts.waiting ?? 0) + Number(counts.delayed ?? 0);
@@ -64,6 +72,8 @@ const monitorQueue = async () => {
     await scaleWorkers(desired);
   } catch (error) {
     console.error('Autoscaler monitoring loop failed:', error);
+  } finally {
+    monitoring = false;
   }
 };
 
@@ -72,7 +82,7 @@ const startAutoscaler = async () => {
     await queue.waitUntilReady();
     console.log('Autoscaler booted; monitoring BullMQ queue for scaling signals.');
     await monitorQueue();
-    setInterval(monitorQueue, SCALE_INTERVAL_MS);
+    interval = setInterval(monitorQueue, SCALE_INTERVAL_MS);
   } catch (error) {
     console.error('Autoscaler failed to initialize:', error);
     process.exit(1);
@@ -80,3 +90,22 @@ const startAutoscaler = async () => {
 };
 
 startAutoscaler();
+
+const shutdown = async (signal) => {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(`Received ${signal}; stopping autoscaler.`);
+  clearInterval(interval);
+  await queue.close();
+  await redisConnection.quit();
+};
+
+const handleShutdown = (signal) => {
+  shutdown(signal).catch((error) => {
+    console.error('Autoscaler shutdown failed:', error);
+    process.exitCode = 1;
+  });
+};
+
+process.once('SIGTERM', () => handleShutdown('SIGTERM'));
+process.once('SIGINT', () => handleShutdown('SIGINT'));

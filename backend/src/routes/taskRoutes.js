@@ -1,4 +1,5 @@
 import fs from 'fs';
+import { randomUUID } from 'crypto';
 import { Router } from 'express';
 import multer from 'multer';
 import {
@@ -18,14 +19,18 @@ const MAX_FILE_SIZE_BYTES = Number.parseInt(process.env.MAX_UPLOAD_BYTES || `${5
 
 const storage = multer.diskStorage({
   destination: (req, file, cb) => {
-    // Ensure the shared uploads directory exists for all containers before writing.
-    fs.mkdirSync(UPLOAD_DIR, { recursive: true });
-    cb(null, UPLOAD_DIR);
+    try {
+      fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+      cb(null, UPLOAD_DIR);
+    } catch (error) {
+      cb(error);
+    }
   },
   filename: (req, file, cb) => {
-    const safeBase = file.originalname.replace(/[^a-zA-Z0-9.\-_]/g, '_');
-    const uniqueSuffix = `${Date.now()}-${Math.round(Math.random() * 1e6)}`;
-    cb(null, `${uniqueSuffix}-${safeBase}`);
+    const safeBase = (file.originalname || 'upload')
+      .replace(/[^a-zA-Z0-9.\-_]/g, '_')
+      .slice(-120);
+    cb(null, `${randomUUID()}-${safeBase}`);
   },
 });
 

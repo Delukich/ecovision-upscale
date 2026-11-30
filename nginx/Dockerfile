@@ -1,8 +1,8 @@
-# Беремо легкий Nginx
-FROM nginx:1.25-alpine
+# Use the lightweight Nginx image.
+FROM nginx:1.28-alpine
 
-# Видаляємо стандартний конфіг
+# Remove the default server configuration.
 RUN rm /etc/nginx/conf.d/default.conf
 
-# Копіюємо наш власний
+# Install the project reverse-proxy configuration.
 COPY nginx.conf /etc/nginx/conf.d/

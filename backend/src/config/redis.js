@@ -3,16 +3,9 @@ import dotenv from 'dotenv';
 
 dotenv.config();
 
-const DEFAULT_REDIS_URL = 'redis://redis:6379';
-const redisUrl = process.env.REDIS_URL || DEFAULT_REDIS_URL;
-
-if (!process.env.REDIS_URL) {
-  console.warn(`REDIS_URL is not set; falling back to Docker service URL (${DEFAULT_REDIS_URL}).`);
-}
-
+const redisUrl = process.env.REDIS_URL;
 if (!redisUrl) {
-  console.error('FATAL ERROR: REDIS_URL could not be resolved.');
-  process.exit(1);
+  throw new Error('REDIS_URL is required.');
 }
 
 export const redisConnection = new Redis(redisUrl, {
@@ -21,7 +14,7 @@ export const redisConnection = new Redis(redisUrl, {
 });
 
 redisConnection.on('connect', () => {
-  console.log(`Redis: Connected to ${redisUrl}`);
+  console.log('Redis connection established.');
 });
 
 redisConnection.on('error', (err) => {
